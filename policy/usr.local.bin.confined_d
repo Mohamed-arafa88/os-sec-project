@@ -1,0 +1,69 @@
+# AppArmor profile for confined_d  (Layer 3 of 3)
+#
+# DESIGN NOTE - why there is no attachment path:
+#   The assignment says "Deny capability everything" AND requires the daemon
+#   to drop root with setgroups/setgid/setuid first. Those calls need
+#   CAP_SETGID/CAP_SETUID. If this profile were attached at exec time
+#   (profile confined_d /usr/local/bin/confined_d {...}) the daemon would be
+#   confined BEFORE it could drop privileges and would die at setgroups().
+#   So the profile is a *named* profile with no attachment spec. The daemon
+#   starts unconfined, binds, drops privileges, sets NO_NEW_PRIVS, loads
+#   seccomp, and only then transitions into it by writing
+#   "changeprofile confined_d" to /proc/self/attr/current (startup step 8).
+#   It therefore only needs to allow what the daemon does AFTER that point.
+#
+# Load (enforce):   sudo apparmor_parser -r policy/usr.local.bin.confined_d
+# Verify:           sudo aa-status | grep confined_d      -> listed under "enforce"
+# Never use aa-complain on it: confine.c refuses a profile not in enforce mode.
+
+#include <tunables/global>
+
+profile confined_d flags=(enforce) {
+
+  # ---- capabilities: none, ever ------------------------------------
+  deny capability,
+
+  # ---- network: TCP only --------------------------------------------
+  # AppArmor cannot say "only the already-bound listening socket"; the
+  # listener is created before confinement, and seccomp forbids socket(),
+  # so this rule only ever covers accept/send/recv on inherited sockets.
+  network inet stream,
+  deny network raw,
+  deny network packet,
+  deny network inet dgram,
+  deny network inet6,
+  deny network unix,        # not needed; see stderr note below
+
+  # ---- sensitive files: explicit denials (default is deny anyway) ----
+  deny /etc/shadow*   rwklx,
+  deny /etc/gshadow*  rwklx,
+  deny /etc/passwd*   wkl,
+  deny /etc/group*    wkl,
+  deny /home/**       rwklx,
+  deny /root/**       rwklx,
+
+  # ---- no program execution of any kind (no ix / px / cx / ux) -------
+  deny /** x,
+
+  # ---- no system-level tampering -------------------------------------
+  deny mount,
+  deny umount,
+  deny pivot_root,
+  deny ptrace,
+  deny signal (send),
+  # let the (unconfined) service manager stop us cleanly with SIGTERM/SIGINT
+  signal (receive) set=(term, int) peer=unconfined,
+
+  # ---- the few paths the confined daemon legitimately touches -------
+  # stderr, whatever it is pointed at (inherited fd is re-checked on use)
+  /dev/null          rw,
+  /dev/tty           rw,
+  /dev/pts/[0-9]*    rw,
+  # label self-check right after the transition (startup step 8)
+  owner @{PROC}/@{pid}/attr/current          r,
+  owner @{PROC}/@{pid}/attr/apparmor/current r,
+
+  # NOTE: if stderr is a journald unix socket (systemd service) you must add
+  #   unix (send, receive) type=stream peer=(label=unconfined),
+  # and justify it; for the harness (tty, file or /dev/null) it is unnecessary.
+}

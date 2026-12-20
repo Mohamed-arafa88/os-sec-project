@@ -1,0 +1,22 @@
+#include <tunables/global>
+
+profile less_profile /usr/bin/less {
+    #include <abstractions/base>
+    #include <abstractions/consoles>
+
+    # Allow reading configuration and shared data
+    /etc/** r,
+    /usr/share/** r,
+
+    # Allow loading libraries
+    /usr/lib/** mr,
+    /usr/lib64/** mr,
+    /lib/** mr,
+
+    # Allow reading files in the user's home directory
+    owner @{HOME}/** r,
+
+    # Terminal access
+    /dev/tty rw,
+    /dev/null rw,
+}
