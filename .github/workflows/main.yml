@@ -1,0 +1,42 @@
+
+name: OS Security Project CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            gcc \
+            make \
+            libseccomp-dev \
+            apparmor \
+            apparmor-utils
+
+      - name: Clean previous builds
+        run: make clean
+
+      - name: Build project
+        run: make
+
+      - name: Lint AppArmor policy
+        run: make lint-policy
+
+      - name: Run full test suite
+        run: sudo make test
